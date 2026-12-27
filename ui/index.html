@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>EVA時刻表</title>
+<style>
+:root{--bg:#eef7f1;--card:#fff;--text:#17352a;--muted:#5f7a6e;--accent:#006b3f;--accent2:#e87722;--border:#d7e8dd}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1a14;--card:#17271e;--text:#e6f2ea;--muted:#9db8aa;--accent:#3ecf8e;--border:#274033}}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"Noto Sans TC",sans-serif;background:var(--bg);color:var(--text)}
+header{position:sticky;top:0;background:var(--accent);color:#fff;padding:14px 16px 10px;z-index:5}
+header h1{margin:0;font-size:20px}header .sub{font-size:12px;opacity:.9;margin-top:2px}
+main{padding:12px 12px 32px;max-width:760px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;margin-bottom:12px}
+.route{display:flex;align-items:stretch;gap:8px}
+.pick{flex:1;border:2px solid var(--border);border-radius:12px;padding:10px;background:var(--card);color:var(--text);text-align:center;cursor:pointer}
+.pick .lab{font-size:12px;color:var(--muted)}.pick .city{font-size:19px;font-weight:700;margin:2px 0}.pick .code{font-size:13px;color:var(--accent);font-weight:700}
+.swap{align-self:center;width:44px;height:44px;border-radius:50%;border:none;background:var(--accent2);color:#fff;font-size:20px;cursor:pointer;flex:none}
+.search{width:100%;margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--text);font-size:15px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.btn{border:1px solid var(--border);background:var(--card);color:var(--accent);border-radius:999px;padding:6px 14px;font-size:13px;cursor:pointer}
+.btn:active{opacity:.7}.muted{color:var(--muted);font-size:13px}
+.ann{border-left:4px solid var(--accent2);padding:8px 10px;margin-top:8px;background:var(--bg);border-radius:8px;cursor:pointer}
+.ann b{font-size:15px}.ann .body{display:none;margin-top:6px;font-size:14px;line-height:1.6}
+.ann.open .body{display:block}
+.fav{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--border);border-radius:999px;padding:6px 12px;margin:4px 4px 0 0;cursor:pointer;font-size:14px;background:var(--card)}
+.flight{display:flex;justify-content:space-between;gap:10px;padding:12px 4px;border-bottom:1px solid var(--border)}
+.flight:last-child{border-bottom:none}
+.fn{font-weight:800;color:var(--accent);font-size:16px}
+.times{font-size:17px;font-weight:700}.times .arr{color:var(--muted);font-weight:400}
+.meta{font-size:13px;color:var(--muted);margin-top:2px;line-height:1.5}
+.heart{border:none;background:none;font-size:20px;cursor:pointer;color:#c9d6ce;flex:none}
+.heart.on{color:#e0245e}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;z-index:20}
+.modal.open{display:block}
+.sheet{position:absolute;left:0;right:0;bottom:0;max-height:82vh;overflow:auto;background:var(--card);border-radius:18px 18px 0 0;padding:16px}
+.sheet h2{margin:0 0 10px;font-size:17px}
+.region{font-size:13px;color:var(--muted);margin:14px 0 6px;font-weight:700}
+.ap{display:flex;justify-content:space-between;padding:11px 8px;border-bottom:1px solid var(--border);cursor:pointer;font-size:16px}
+.ap .code{color:var(--accent);font-weight:700}
+.empty{text-align:center;color:var(--muted);padding:28px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>✈️ EVA 時刻表</h1>
+  <div class="sub" id="sub">載入中…</div>
+</header>
+<main>
+  <section class="card">
+    <div class="route">
+      <button class="pick" id="pickOrigin"><div class="lab">起飛</div><div class="city" id="originCity">台北桃園</div><div class="code" id="originCode">TPE</div></button>
+      <button class="swap" id="swap" aria-label="交換">⇄</button>
+      <button class="pick" id="pickDest"><div class="lab">降落</div><div class="city" id="destCity">全部</div><div class="code" id="destCode">ALL</div></button>
+    </div>
+    <input class="search" id="search" type="search" placeholder="🔍 搜尋航班號或城市（例：BR76、大阪）">
+    <div class="row" style="margin-top:10px">
+      <span class="muted" id="status"></span>
+      <button class="btn" id="refresh">↻ 立即更新</button>
+    </div>
+  </section>
+  <section class="card" id="favCard" style="display:none">
+    <b>⭐ 我的最愛</b><div id="favs"></div>
+  </section>
+  <section class="card" id="annCard" style="display:none">
+    <b>📣 航線公告</b><div id="anns"></div>
+  </section>
+  <section class="card">
+    <div class="row"><b id="listTitle">航班</b><span class="muted" id="count"></span></div>
+    <div id="list"></div>
+  </section>
+  <p class="muted" style="text-align:center">資料來源：長榮官網，每月 15 號更新。實際航班以官網為準。</p>
+</main>
+<div class="modal" id="modal"><div class="sheet">
+  <h2 id="modalTitle">選擇機場</h2>
+  <input class="search" id="apSearch" type="search" placeholder="🔍 搜尋城市或代碼">
+  <div id="apList"></div>
+</div></div>
+<script src="logic.js"></script>
+<script>
+var DATA=null, origin="TPE", dest=null, pickSide="origin";
+var DATA_URLS=["https://raw.githubusercontent.com/augus0809/eva-timetable-data/main/data.json",
+  "https://cdn.jsdelivr.net/gh/augus0809/eva-timetable-data@main/data.json"];
+function $(id){return document.getElementById(id)}
+function favs(){try{return JSON.parse(localStorage.getItem("eva_favs")||"[]")}catch(e){return[]}}
+function setFavs(f){localStorage.setItem("eva_favs",JSON.stringify(f))}
+function city(code){var m=EvaLogic.airportMap(DATA);return m[code]?m[code].cityZh:code}
+function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function render(){
+  if(!DATA)return;
+  var t=DATA.timetable;
+  $("sub").textContent="適用 "+t.windowStart+" ～ "+t.windowEnd+"・"+t.destinations.length+" 航點";
+  $("originCity").textContent=origin?city(origin):"全部";
+  $("originCode").textContent=origin||"ALL";
+  $("destCity").textContent=dest?city(dest):"全部";
+  $("destCode").textContent=dest||"ALL";
+  // 公告
+  var anns=DATA.announcements||[];
+  $("annCard").style.display=anns.length?"":"none";
+  $("anns").innerHTML=anns.map(function(a){
+    return '<div class="ann" onclick="this.classList.toggle(\'open\')"><b>'+esc(a.title)+'</b> <span class="muted">'+esc(a.route||"")+'</span>'+
+      '<div class="body">'+esc(a.body)+'<div class="muted">'+esc(a.period||"")+'</div></div></div>';
+  }).join("");
+  // 最愛
+  var f=favs();
+  $("favCard").style.display=f.length?"":"none";
+  $("favs").innerHTML=f.map(function(k){var p=k.split("-");
+    return '<span class="fav" data-o="'+p[0]+'" data-d="'+p[1]+'">⭐ '+esc(city(p[0]))+" → "+esc(city(p[1]))+"</span>"}).join("");
+  Array.prototype.forEach.call(document.querySelectorAll(".fav"),function(el){
+    el.onclick=function(){origin=el.dataset.o;dest=el.dataset.d;render()}});
+  // 航班
+  var list=EvaLogic.filterFlights(DATA,origin,dest,$("search").value);
+  $("listTitle").textContent=(origin?city(origin):"全部")+" → "+(dest?city(dest):"全部");
+  $("count").textContent=list.length+" 班";
+  if(!list.length){$("list").innerHTML='<div class="empty">這條路線目前沒有直飛航班<br>換個起飛或降落試試</div>';return}
+  $("list").innerHTML=list.map(function(fl){
+    var key=EvaLogic.routeKey(fl.origin,fl.destination), on=f.indexOf(key)!==-1;
+    var times=fl.times.map(function(tm){
+      return '<div class="times">'+tm.departureLocal+' <span class="arr">→</span> '+tm.arrivalLocal+
+        (tm.arrivalDayOffset?' <span class="arr">+'+tm.arrivalDayOffset+'天</span>':"")+'</div>'+
+        '<div class="meta">'+EvaLogic.weekdayText(tm.weekdays)+"・飛行 "+EvaLogic.durationText(tm.durationMinutes)+"</div>";
+    }).join("");
+    return '<div class="flight"><div><div class="fn">'+esc(fl.flightNumber)+
+      ' <span class="muted">'+esc(city(fl.origin))+" → "+esc(city(fl.destination))+"</span></div>"+times+
+      '<div class="meta">機型 '+(fl.aircraftTypes||[]).join(" / ")+"</div></div>"+
+      '<button class="heart'+(on?" on":"")+'" data-key="'+key+'" aria-label="最愛">'+(on?"♥":"♡")+"</button></div>";
+  }).join("");
+  Array.prototype.forEach.call(document.querySelectorAll(".heart"),function(el){
+    el.onclick=function(){var f2=favs(),k=el.dataset.key,i=f2.indexOf(k);
+      if(i===-1)f2.push(k);else f2.splice(i,1);setFavs(f2);render()}});
+}
+function openPicker(side){
+  pickSide=side;$("modalTitle").textContent=side==="origin"?"選擇起飛機場":"選擇降落機場";
+  $("apSearch").value="";renderPicker("");$("modal").classList.add("open");
+}
+function renderPicker(q){
+  var list=pickSide==="origin"?EvaLogic.originsTo(DATA,dest):EvaLogic.destinationsFrom(DATA,origin);
+  q=(q||"").trim().toLowerCase();
+  if(q)list=list.filter(function(d){return (d.cityZh+d.cityEn+d.iata+d.countryZh).toLowerCase().indexOf(q)!==-1});
+  var html='<div class="ap" data-code=""><span>全部</span><span class="code">ALL</span></div>',lastRegion="";
+  list.slice().sort(function(a,b){return (a.region+a.cityZh).localeCompare(b.region+b.cityZh,"zh-Hant")})
+    .forEach(function(d){
+      if(d.region!==lastRegion){lastRegion=d.region;html+='<div class="region">'+esc(d.region)+"</div>"}
+      html+='<div class="ap" data-code="'+d.iata+'"><span>'+esc(d.cityZh)+' <span class="muted">'+esc(d.countryZh)+'</span></span><span class="code">'+d.iata+"</span></div>";
+    });
+  $("apList").innerHTML=html;
+  Array.prototype.forEach.call(document.querySelectorAll(".ap"),function(el){
+    el.onclick=function(){var c=el.dataset.code||null;
+      if(pickSide==="origin")origin=c;else dest=c;
+      $("modal").classList.remove("open");render()}});
+}
+$("pickOrigin").onclick=function(){openPicker("origin")};
+$("pickDest").onclick=function(){openPicker("dest")};
+$("swap").onclick=function(){var t=origin;origin=dest;dest=t;render()};
+$("search").oninput=render;
+$("apSearch").oninput=function(){renderPicker(this.value)};
+$("modal").onclick=function(e){if(e.target===this)this.classList.remove("open")};
+window.onAppBack=function(){
+  if($("modal").classList.contains("open")){$("modal").classList.remove("open");return true}
+  return false;
+};
+// 資料更新：Java bridge 抓遠端 data.json 寫快取，只回 updatedAt
+var fetchIdx=0;
+function setRefresh(txt){$("refresh").textContent=txt}
+$("refresh").onclick=function(){fetchIdx=0;setRefresh("更新中…");tryFetch()};
+function tryFetch(){
+  if(window.AndroidBridge&&AndroidBridge.fetchData){AndroidBridge.fetchData(DATA_URLS[fetchIdx])}
+  else setRefresh("↻ 立即更新");
+}
+window.onDataDownloaded=function(updatedAt){
+  fetch("https://eva.local/data.json?ts="+Date.now()).then(function(r){return r.json()}).then(function(d){
+    if(EvaLogic.isNewerData(d.updatedAt,DATA&&DATA.updatedAt)){DATA=d;render();setRefresh("✓ 已更新");$("status").textContent="時刻表已更新"}
+    else{setRefresh("✓ 已是最新")}
+    setTimeout(function(){setRefresh("↻ 立即更新")},2500);
+  }).catch(function(){setRefresh("更新失敗");setTimeout(function(){setRefresh("↻ 立即更新")},2500)});
+};
+window.onDataFetchError=function(){
+  fetchIdx++;
+  if(fetchIdx<DATA_URLS.length)tryFetch();
+  else{setRefresh("更新失敗");setTimeout(function(){setRefresh("↻ 立即更新")},2500)}
+};
+fetch("https://eva.local/data.json").then(function(r){return r.json()}).then(function(d){
+  DATA=d;render();
+  setTimeout(function(){fetchIdx=0;tryFetch()},1200); // 開啟自動檢查新版時刻表
+}).catch(function(){$("sub").textContent="資料載入失敗，請重開 APP"});
+</script>
+</body>
+</html>
