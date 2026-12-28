@@ -1,5 +1,7 @@
 // EVA FLY 時刻表邏輯（純函式，可 node 測試）
-// 顯示邏輯照 Muse 版 EVA時刻表：經停同班機合併成一張卡（202 班／122 航線）。
+// 顯示邏輯照 Muse 版 EVA時刻表：經停同班機合併成一張卡。
+// 班數口徑（2026-12-28 稽核）：data.json flights 是航段列（208 列），
+// 合併經停後才是顯示卡片數（202 班／122 航線）；兩者不可混用。
 (function (root) {
   var REGIONS = ["台灣", "日本", "韓國", "中國大陸", "港澳", "東南亞", "南亞", "北美", "歐洲", "大洋洲", "其他"];
   var ALIASES = {
@@ -26,18 +28,67 @@
     return m;
   }
   function routeKey(o, d) { return o + "-" + d; }
-  // 經停同班機合併：同航班號兩段且前段抵達=後段出發 → 一張卡
+  function clockMinutes(hhmm) {
+    var p = String(hhmm || "0:0").split(":");
+    return (+p[0] || 0) * 60 + (+p[1] || 0);
+  }
+  function flightWeekdays(f) {
+    var days = [];
+    (f.times || []).forEach(function (t) {
+      (t.weekdays || []).forEach(function (d) {
+        if (days.indexOf(d) === -1) days.push(d);
+      });
+    });
+    return days;
+  }
+  // 後段是否為同班機續飛（照 Muse 版 isContinuation）：同班號、
+  // 首尾相接、不是折返原點、經停 20 分鐘～8 小時、飛行日接得上。
+  // 只用班號分組合併會把「同班號直飛＋經停」兩種飛法吃成一張卡
+  // （例 BR31 JFK→TPE 直飛與 JFK→HND→TPE），直飛那班會消失。
+  function isContinuation(a, b) {
+    if (a.flightNumber !== b.flightNumber) return false;
+    if (a.destination !== b.origin) return false;
+    if (a.origin === b.destination) return false;
+    var groundOk = (a.times || []).some(function (ta) {
+      return (b.times || []).some(function (tb) {
+        var diff = (clockMinutes(tb.departureLocal) -
+          clockMinutes(ta.arrivalLocal) + 1440) % 1440;
+        return diff >= 20 && diff <= 8 * 60;
+      });
+    });
+    if (!groundOk) return false;
+    var bDays = flightWeekdays(b);
+    return (a.times || []).some(function (ta) {
+      return (ta.weekdays || []).some(function (d) {
+        var arrivalWeekday = ((d - 1 + (ta.arrivalDayOffset || 0)) % 7) + 1;
+        return bDays.indexOf(arrivalWeekday) !== -1 ||
+          bDays.indexOf((arrivalWeekday % 7) + 1) !== -1;
+      });
+    });
+  }
+  // 經停同班機合併：一條續飛鏈一張卡，其餘航段各自一張卡。
   function mergeFlights(data) {
-    var by = {}, order = [];
-    (data.timetable.flights || []).forEach(function (f) {
-      if (!by[f.flightNumber]) { by[f.flightNumber] = []; order.push(f.flightNumber); }
+    var flights = data.timetable.flights || [];
+    var by = {};
+    flights.forEach(function (f) {
+      if (!by[f.flightNumber]) by[f.flightNumber] = [];
       by[f.flightNumber].push(f);
     });
-    var cards = [];
-    order.forEach(function (n) {
-      var legs = by[n].slice();
-      if (legs.length === 2 && legs[0].destination !== legs[1].origin &&
-          legs[1].destination === legs[0].origin) legs.reverse();
+    var successor = new Map(), hasPredecessor = new Set();
+    Object.keys(by).forEach(function (n) {
+      var group = by[n];
+      if (group.length < 2) return;
+      group.forEach(function (a) {
+        group.forEach(function (b) {
+          if (a === b || successor.has(a) || hasPredecessor.has(b)) return;
+          if (isContinuation(a, b)) {
+            successor.set(a, b);
+            hasPredecessor.add(b);
+          }
+        });
+      });
+    });
+    function toCard(legs) {
       var first = legs[0], last = legs[legs.length - 1];
       var region = first.region;
       legs.forEach(function (l) { if (l.region !== "東南亞" && l.origin !== "TPE" && l.destination !== "TPE") region = l.region; });
@@ -45,11 +96,36 @@
         var nonTw = legs.filter(function (l) { return l.region !== "東南亞"; });
         if (nonTw.length) region = nonTw[0].region;
       }
-      cards.push({
-        flightNumber: n, legs: legs, origin: first.origin, destination: last.destination,
-        via: legs.length > 1 ? first.destination : null, region: region,
-        aircraftTypes: first.aircraftTypes || []
+      var aircraft = [];
+      legs.forEach(function (l) {
+        (l.aircraftTypes || []).forEach(function (t) {
+          if (aircraft.indexOf(t) === -1) aircraft.push(t);
+        });
       });
+      return {
+        flightNumber: first.flightNumber, legs: legs, origin: first.origin,
+        destination: last.destination,
+        via: legs.length > 1 ? first.destination : null, region: region,
+        aircraftTypes: aircraft
+      };
+    }
+    var used = new Set(), cards = [];
+    flights.forEach(function (f) {
+      if (used.has(f) || hasPredecessor.has(f)) return;
+      var legs = [f];
+      used.add(f);
+      var current = f;
+      while (successor.has(current)) {
+        var next = successor.get(current);
+        if (used.has(next)) break;
+        legs.push(next);
+        used.add(next);
+        current = next;
+      }
+      cards.push(toCard(legs));
+    });
+    flights.forEach(function (f) {
+      if (!used.has(f)) cards.push(toCard([f]));
     });
     return cards;
   }
@@ -167,6 +243,7 @@
     return !!remoteUpdatedAt && (!currentUpdatedAt || remoteUpdatedAt > currentUpdatedAt);
   }
   var api = { REGIONS: REGIONS, airportMap: airportMap, routeKey: routeKey, mergeFlights: mergeFlights,
+    isContinuation: isContinuation,
     cardStops: cardStops, canRide: canRide, resolvePlaces: resolvePlaces, searchCards: searchCards,
     filterFlights: filterFlights, destinationsFrom: destinationsFrom, originsTo: originsTo,
     suggestions: suggestions, weekdayText: weekdayText, durationText: durationText, isNewerData: isNewerData };
