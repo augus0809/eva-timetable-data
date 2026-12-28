@@ -438,25 +438,46 @@ window.onAppBack=function(){
 var fetchIdx=0,manualFetch=false;
 function setUpd(txt){$("refresh").textContent=txt}
 function showBanner(txt,err){var b=$("banner");b.style.display=txt?"":"none";b.textContent=txt||"";b.className="banner"+(err?" err":"")}
-$("refresh").onclick=function(){fetchIdx=0;manualFetch=true;setUpd("更新中…");showBanner("背景查詢中，查到新版班表會自動換上。");tryFetch()};
+$("refresh").onclick=function(){fetchIdx=0;manualFetch=true;setUpd("更新中…");showBanner("背景查詢中，查到新版班表會自動換上。");tryFetch();if(window.AndroidBridge&&AndroidBridge.checkUiUpdate)AndroidBridge.checkUiUpdate()};
 function tryFetch(){
   if(window.AndroidBridge&&AndroidBridge.fetchData){AndroidBridge.fetchData(DATA_URLS[fetchIdx])}
-  else{setUpd("更新時刻表");showBanner("")}
+  else if(manualFetch){setUpd("更新時刻表");showBanner("")}
 }
+// 回前景即時同步：切回 APP／恢復網路時自動檢查班表與介面新版。
+// 30 秒防重複（visibility/focus/pageshow 常同時觸發）；起始值=載入時間，
+// 冷啟動已排 tryFetch，30 秒內回前景不重複抓。
+// 自動同步一律 manualFetch=false，不跳「已是最新／更新失敗」橫幅誤報；
+// 手動更新進行中直接跳過，不覆蓋 manualFetch。MainActivity onResume 也會呼叫此函式。
+var lastAutoSyncAt=Date.now();
+window.autoSyncOnResume=function(){
+  var now=Date.now();
+  if(now-lastAutoSyncAt<30000)return;
+  if(manualFetch)return;
+  lastAutoSyncAt=now;
+  fetchIdx=0;manualFetch=false;tryFetch();
+  if(window.AndroidBridge&&AndroidBridge.checkUiUpdate)AndroidBridge.checkUiUpdate();
+};
+document.addEventListener("visibilitychange",function(){
+  if(document.visibilityState==="visible")window.autoSyncOnResume();
+});
+window.addEventListener("focus",function(){window.autoSyncOnResume()});
+window.addEventListener("pageshow",function(){window.autoSyncOnResume()});
+window.addEventListener("online",function(){window.autoSyncOnResume()});
 window.onDataDownloaded=function(updatedAt){
   fetch("https://eva.local/data.json?ts="+Date.now()).then(function(r){return r.json()}).then(function(d){
     if(EvaLogic.isNewerData(d.updatedAt,DATA&&DATA.updatedAt)){
       DATA=d;CARDS=EvaLogic.mergeFlights(DATA);showN=15;render();
       if(manualFetch)showBanner("班表已更新為最新版。");
     }else if(manualFetch)showBanner("已是最新班表。");
+    var wasManual=manualFetch;
     manualFetch=false;setUpd("更新時刻表");
-    setTimeout(function(){showBanner("")},4000);
-  }).catch(function(){manualFetch=false;setUpd("更新時刻表");showBanner("自動更新失敗，先顯示目前班表。",true)});
+    if(wasManual)setTimeout(function(){showBanner("")},4000);
+  }).catch(function(){var wasManual=manualFetch;manualFetch=false;setUpd("更新時刻表");if(wasManual)showBanner("更新失敗，先顯示目前班表。",true)});
 };
 window.onDataFetchError=function(){
   fetchIdx++;
   if(fetchIdx<DATA_URLS.length)tryFetch();
-  else{manualFetch=false;setUpd("更新時刻表");showBanner("自動更新失敗，先顯示目前班表。",true)}
+  else{var wasManual=manualFetch;manualFetch=false;setUpd("更新時刻表");if(wasManual)showBanner("更新失敗，先顯示目前班表。",true)}
 };
 fetch("https://eva.local/data.json").then(function(r){return r.json()}).then(function(d){
   DATA=d;CARDS=EvaLogic.mergeFlights(DATA);render();
