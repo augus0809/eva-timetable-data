@@ -435,12 +435,13 @@ window.onAppBack=function(){
   return false;
 };
 // 更新時刻表：Java bridge 抓遠端 data.json 寫快取，只回 updatedAt
-var fetchIdx=0,manualFetch=false;
+var fetchIdx=0,manualFetch=false,checkingFetch=false;
 function setUpd(txt){$("refresh").textContent=txt}
 function showBanner(txt,err){var b=$("banner");b.style.display=txt?"":"none";b.textContent=txt||"";b.className="banner"+(err?" err":"")}
-$("refresh").onclick=function(){fetchIdx=0;manualFetch=true;setUpd("更新中…");showBanner("背景查詢中，查到新版班表會自動換上。");tryFetch();if(window.AndroidBridge&&AndroidBridge.checkUiUpdate)AndroidBridge.checkUiUpdate()};
+$("refresh").onclick=function(){if(checkingFetch)return;fetchIdx=0;manualFetch=true;setUpd("更新中…");showBanner("背景查詢中，查到新版班表會自動換上。");tryFetch();if(window.AndroidBridge&&AndroidBridge.checkUiUpdate)AndroidBridge.checkUiUpdate()};
 function tryFetch(){
-  if(window.AndroidBridge&&AndroidBridge.fetchData){AndroidBridge.fetchData(DATA_URLS[fetchIdx])}
+  // 加時間參數繞過 raw/jsDelivr CDN 快取
+  if(window.AndroidBridge&&AndroidBridge.fetchData){checkingFetch=true;AndroidBridge.fetchData(DATA_URLS[fetchIdx]+"?t="+Date.now())}
   else if(manualFetch){setUpd("更新時刻表");showBanner("")}
 }
 // 回前景即時同步：切回 APP／恢復網路時自動檢查班表與介面新版。
@@ -452,7 +453,7 @@ var lastAutoSyncAt=Date.now();
 window.autoSyncOnResume=function(){
   var now=Date.now();
   if(now-lastAutoSyncAt<30000)return;
-  if(manualFetch)return;
+  if(manualFetch||checkingFetch)return;
   lastAutoSyncAt=now;
   fetchIdx=0;manualFetch=false;tryFetch();
   if(window.AndroidBridge&&AndroidBridge.checkUiUpdate)AndroidBridge.checkUiUpdate();
@@ -465,19 +466,24 @@ window.addEventListener("pageshow",function(){window.autoSyncOnResume()});
 window.addEventListener("online",function(){window.autoSyncOnResume()});
 window.onDataDownloaded=function(updatedAt){
   fetch("https://eva.local/data.json?ts="+Date.now()).then(function(r){return r.json()}).then(function(d){
-    if(EvaLogic.isNewerData(d.updatedAt,DATA&&DATA.updatedAt)){
+    // 遠端比現有舊（CDN 快取）：換備援來源再試，不把舊版當最新
+    if(DATA&&d.updatedAt&&DATA.updatedAt&&d.updatedAt<DATA.updatedAt&&fetchIdx<DATA_URLS.length-1){
+      fetchIdx++;tryFetch();return;
+    }
+    var wasNewer=EvaLogic.isNewerData(d.updatedAt,DATA&&DATA.updatedAt);
+    if(wasNewer||(manualFetch&&d.updatedAt&&DATA&&d.updatedAt===DATA.updatedAt)){
       DATA=d;CARDS=EvaLogic.mergeFlights(DATA);showN=15;render();
-      if(manualFetch)showBanner("班表已更新為最新版。");
+      if(manualFetch)showBanner(wasNewer?"班表已更新為最新版。":"已是最新班表。");
     }else if(manualFetch)showBanner("已是最新班表。");
     var wasManual=manualFetch;
-    manualFetch=false;setUpd("更新時刻表");
+    checkingFetch=false;manualFetch=false;setUpd("更新時刻表");
     if(wasManual)setTimeout(function(){showBanner("")},4000);
-  }).catch(function(){var wasManual=manualFetch;manualFetch=false;setUpd("更新時刻表");if(wasManual)showBanner("更新失敗，先顯示目前班表。",true)});
+  }).catch(function(){var wasManual=manualFetch;checkingFetch=false;manualFetch=false;setUpd("更新時刻表");if(wasManual)showBanner("更新失敗，先顯示目前班表。",true)});
 };
 window.onDataFetchError=function(){
   fetchIdx++;
   if(fetchIdx<DATA_URLS.length)tryFetch();
-  else{var wasManual=manualFetch;manualFetch=false;setUpd("更新時刻表");if(wasManual)showBanner("更新失敗，先顯示目前班表。",true)}
+  else{var wasManual=manualFetch;checkingFetch=false;manualFetch=false;setUpd("更新時刻表");if(wasManual)showBanner("更新失敗，先顯示目前班表。",true)}
 };
 fetch("https://eva.local/data.json").then(function(r){return r.json()}).then(function(d){
   DATA=d;CARDS=EvaLogic.mergeFlights(DATA);render();
