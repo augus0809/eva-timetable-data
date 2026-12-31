@@ -239,6 +239,17 @@
     if (!min) return "";
     return Math.floor(min / 60) + "小時" + (min % 60 ? (min % 60) + "分" : "");
   }
+  // 熱門活動：只顯示增班／新增航點（照 Muse 版）；停飛等留在航線公告不重複
+  var HOT_CATEGORIES = ["增班", "新航線", "新增航點", "新航點"];
+  function isHotAnnouncement(a) {
+    return !!a && HOT_CATEGORIES.indexOf(a.category) !== -1;
+  }
+  function hotAnnouncements(data) {
+    return ((data && data.announcements) || []).filter(isHotAnnouncement);
+  }
+  function otherAnnouncements(data) {
+    return ((data && data.announcements) || []).filter(function (a) { return !isHotAnnouncement(a); });
+  }
   function isNewerData(remoteUpdatedAt, currentUpdatedAt) {
     return !!remoteUpdatedAt && (!currentUpdatedAt || remoteUpdatedAt > currentUpdatedAt);
   }
@@ -246,7 +257,8 @@
     isContinuation: isContinuation,
     cardStops: cardStops, canRide: canRide, resolvePlaces: resolvePlaces, searchCards: searchCards,
     filterFlights: filterFlights, destinationsFrom: destinationsFrom, originsTo: originsTo,
-    suggestions: suggestions, weekdayText: weekdayText, durationText: durationText, isNewerData: isNewerData };
+    suggestions: suggestions, weekdayText: weekdayText, durationText: durationText, isNewerData: isNewerData,
+    isHotAnnouncement: isHotAnnouncement, hotAnnouncements: hotAnnouncements, otherAnnouncements: otherAnnouncements };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.EvaLogic = api;
 })(typeof window !== "undefined" ? window : globalThis);
