@@ -122,6 +122,12 @@ footer{color:var(--muted);font-size:12px;line-height:1.8;margin-top:22px;padding
     <div class="banner" id="banner" style="display:none"></div>
   </section>
 
+  <section class="card" id="hotCard" style="display:none">
+    <div class="secTitle">熱門活動</div>
+    <div class="secSub" id="hotSub"></div>
+    <div id="hots"></div>
+  </section>
+
   <section class="card" id="annCard" style="display:none">
     <div class="secTitle">航線公告</div>
     <div class="secSub" id="annSub"></div>
@@ -356,16 +362,20 @@ function render(){
   $("info").className="info"+(old?" old":"");
   $("info").innerHTML="資料來源：長榮官網 · 班表更新於 <b>"+upd+"</b> · 適用 "+
     fmtDate(t.windowStart)+"–"+fmtDate(t.windowEnd)+(old?" · 資料較舊，建議更新":"");
-  var anns=DATA.announcements||[];
-  $("annCard").style.display=anns.length?"":"none";
-  $("annSub").textContent="長榮官網 · 每月 15 號更新班表時一併查詢 · "+anns.length+" 則";
-  $("anns").innerHTML=anns.map(function(a){
-    var cls=a.category==="停飛"?"stop":(a.category==="增班"||a.category==="新航線"?"":"other");
+  function annHtml(a){
+    var cls=a.category==="停飛"?"stop":(EvaLogic.isHotAnnouncement(a)?"":"other");
     return '<div class="ann"><span class="badge '+cls+'">'+esc(a.category||"公告")+'</span><span class="t">'+
-      esc(a.title)+" "+esc(a.route||"")+'</span><div class="p">'+esc(a.period||"")+"</div>"+
+      esc(a.title)+'</span><div class="p">'+esc(a.period||"")+"</div>"+
       '<div class="body">'+esc(a.body)+
-      (a.sourceUrl?'<div><a href="'+esc(a.sourceUrl)+'" target="_blank" rel="noopener">長榮官網公告</a></div>':"")+"</div></div>";
-  }).join("");
+      (a.sourceUrl?'<div><a href="'+esc(a.sourceUrl)+'" target="_blank" rel="noopener">查看官網公告</a></div>':"")+"</div></div>";
+  }
+  var hots=EvaLogic.hotAnnouncements(DATA), anns=EvaLogic.otherAnnouncements(DATA);
+  $("hotCard").style.display=hots.length?"":"none";
+  $("hotSub").textContent="增班／新增航點 · 每月 1 號、15 號更新時自動比對 · "+hots.length+" 則";
+  $("hots").innerHTML=hots.map(annHtml).join("");
+  $("annCard").style.display=anns.length?"":"none";
+  $("annSub").textContent="長榮官網 · 每月 1 號、15 號更新班表時一併查詢 · "+anns.length+" 則";
+  $("anns").innerHTML=anns.map(annHtml).join("");
   Array.prototype.forEach.call(document.querySelectorAll(".ann"),function(el){
     el.onclick=function(e){if(e.target.tagName==="A")return;
       var was=el.classList.contains("open");
@@ -394,7 +404,7 @@ function render(){
   }
   bindStars(document);
   $("foot").textContent="資料來源：長榮官網時刻表查詢，適用 "+fmtDate(t.windowStart)+"–"+fmtDate(t.windowEnd)+
-    "，僅客運航班。經停同班機合併為一張卡顯示。每月 15 號自動查官網更新：官網查不到的航線直接移除、不保留舊資料，新增航線自動加入，航線公告一併查詢。出發前請以長榮官網為準。";
+    "，僅客運航班。經停同班機合併為一張卡顯示。每月 1 號、15 號自動查官網更新：官網查不到的航線直接移除、不保留舊資料，新增航線自動加入，增班／新增航點顯示在熱門活動、航線公告一併查詢。出發前請以長榮官網為準。";
 }
 $("pickOrigin").onclick=function(){panelSide=panelSide==="origin"?null:"origin";renderPanel()};
 $("pickDest").onclick=function(){panelSide=panelSide==="dest"?null:"dest";renderPanel()};
