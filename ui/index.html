@@ -16,7 +16,8 @@ main{max-width:768px;margin:0 auto;padding:12px 16px 32px}
 .head .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .head h1{margin:0;font-size:21px;font-weight:800}
 .head h1 .plane{color:var(--amber)}
-.upd{border:none;background:rgba(255,255,255,.22);color:#fff;border-radius:999px;padding:7px 14px;font-size:13px;cursor:pointer;flex:none}
+.upd{border:none;background:rgba(255,255,255,.22);color:#fff;border-radius:999px;padding:7px 14px;font-size:13px;font-weight:700;cursor:pointer;flex:none;white-space:nowrap}
+.upd:disabled{opacity:.65;cursor:default}
 .head .counts{margin-top:6px;font-size:14px;opacity:.95}
 .head .info{margin-top:10px;background:rgba(255,255,255,.16);border-radius:10px;padding:8px 10px;font-size:12.5px;line-height:1.6}
 .head .info b{color:var(--amber)}
@@ -116,7 +117,7 @@ footer{color:var(--muted);font-size:12px;line-height:1.8;margin-top:22px;padding
 <body>
 <main>
   <section class="head">
-    <div class="top"><h1><span class="plane">✈</span> 長榮航空時刻表</h1><button class="upd" id="refresh">更新時刻表</button></div>
+    <div class="top"><h1><span class="plane">✈</span> 長榮航空時刻表</h1><button class="upd" id="refresh">立即更新</button></div>
     <div class="counts" id="counts">全球客運定期航班 · 載入中…</div>
     <div class="info" id="info">資料來源：長榮官網</div>
     <div class="banner" id="banner" style="display:none"></div>
@@ -404,7 +405,7 @@ function render(){
   }
   bindStars(document);
   $("foot").textContent="資料來源：長榮官網時刻表查詢，適用 "+fmtDate(t.windowStart)+"–"+fmtDate(t.windowEnd)+
-    "，僅客運航班。經停同班機合併為一張卡顯示。每月 1 號、15 號自動查官網更新：官網查不到的航線直接移除、不保留舊資料，新增航線自動加入，增班／新增航點顯示在熱門活動、航線公告一併查詢。出發前請以長榮官網為準。";
+    "，僅客運航班。經停同班機合併為一張卡顯示。每月 1 號、15 號自動查官網更新：官網查不到的航線直接移除、不保留舊資料，新增航線自動加入，增班／新增航點顯示在熱門活動、航線公告一併查詢。「立即更新」抓最新已發布班表；官網重查在每月 1 號、15 號，或跟 Muse 說馬上更新。出發前請以長榮官網為準。";
 }
 $("pickOrigin").onclick=function(){panelSide=panelSide==="origin"?null:"origin";renderPanel()};
 $("pickDest").onclick=function(){panelSide=panelSide==="dest"?null:"dest";renderPanel()};
@@ -445,14 +446,15 @@ window.onAppBack=function(){
   return false;
 };
 // 更新時刻表：Java bridge 抓遠端 data.json 寫快取，只回 updatedAt
-var fetchIdx=0,manualFetch=false,checkingFetch=false;
-function setUpd(txt){$("refresh").textContent=txt}
+var fetchIdx=0,manualFetch=false,checkingFetch=false,updTimer=null;
+function setUpd(txt){var b=$("refresh");b.textContent=txt;b.disabled=(txt==="更新中…")}
+function updDone(txt){setUpd(txt);clearTimeout(updTimer);updTimer=setTimeout(function(){setUpd("立即更新")},3000)}
 function showBanner(txt,err){var b=$("banner");b.style.display=txt?"":"none";b.textContent=txt||"";b.className="banner"+(err?" err":"")}
-$("refresh").onclick=function(){if(checkingFetch)return;fetchIdx=0;manualFetch=true;setUpd("更新中…");showBanner("背景查詢中，查到新版班表會自動換上。");tryFetch();if(window.AndroidBridge&&AndroidBridge.checkUiUpdate)AndroidBridge.checkUiUpdate()};
+$("refresh").onclick=function(){if(checkingFetch)return;clearTimeout(updTimer);fetchIdx=0;manualFetch=true;setUpd("更新中…");showBanner("抓最新已發布班表中…");tryFetch();if(window.AndroidBridge&&AndroidBridge.checkUiUpdate)AndroidBridge.checkUiUpdate()};
 function tryFetch(){
   // 加時間參數繞過 raw/jsDelivr CDN 快取
   if(window.AndroidBridge&&AndroidBridge.fetchData){checkingFetch=true;AndroidBridge.fetchData(DATA_URLS[fetchIdx]+"?t="+Date.now())}
-  else if(manualFetch){setUpd("更新時刻表");showBanner("")}
+  else if(manualFetch){manualFetch=false;updDone("更新失敗請稍後再試");showBanner("更新失敗，先顯示目前班表。",true)}
 }
 // 回前景即時同步：切回 APP／恢復網路時自動檢查班表與介面新版。
 // 30 秒防重複（visibility/focus/pageshow 常同時觸發）；起始值=載入時間，
@@ -483,17 +485,17 @@ window.onDataDownloaded=function(updatedAt){
     var wasNewer=EvaLogic.isNewerData(d.updatedAt,DATA&&DATA.updatedAt);
     if(wasNewer||(manualFetch&&d.updatedAt&&DATA&&d.updatedAt===DATA.updatedAt)){
       DATA=d;CARDS=EvaLogic.mergeFlights(DATA);showN=15;render();
-      if(manualFetch)showBanner(wasNewer?"班表已更新為最新版。":"已是最新班表。");
-    }else if(manualFetch)showBanner("已是最新班表。");
+    }
     var wasManual=manualFetch;
-    checkingFetch=false;manualFetch=false;setUpd("更新時刻表");
-    if(wasManual)setTimeout(function(){showBanner("")},4000);
-  }).catch(function(){var wasManual=manualFetch;checkingFetch=false;manualFetch=false;setUpd("更新時刻表");if(wasManual)showBanner("更新失敗，先顯示目前班表。",true)});
+    checkingFetch=false;manualFetch=false;
+    if(wasManual){updDone(wasNewer?"已更新":"已是最新");showBanner(wasNewer?"班表已更新為最新版。":"已是最新班表。");setTimeout(function(){showBanner("")},4000)}
+    else setUpd("立即更新");
+  }).catch(function(){var wasManual=manualFetch;checkingFetch=false;manualFetch=false;if(wasManual){updDone("更新失敗請稍後再試");showBanner("更新失敗，先顯示目前班表。",true)}else setUpd("立即更新")});
 };
 window.onDataFetchError=function(){
   fetchIdx++;
   if(fetchIdx<DATA_URLS.length)tryFetch();
-  else{var wasManual=manualFetch;checkingFetch=false;manualFetch=false;setUpd("更新時刻表");if(wasManual)showBanner("更新失敗，先顯示目前班表。",true)}
+  else{var wasManual=manualFetch;checkingFetch=false;manualFetch=false;if(wasManual){updDone("更新失敗請稍後再試");showBanner("更新失敗，先顯示目前班表。",true)}else setUpd("立即更新")}
 };
 fetch("https://eva.local/data.json").then(function(r){return r.json()}).then(function(d){
   DATA=d;CARDS=EvaLogic.mergeFlights(DATA);render();
